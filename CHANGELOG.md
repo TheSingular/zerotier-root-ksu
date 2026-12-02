@@ -1,5 +1,10 @@
 # Changes
 
+## 1.3.1
+
+- Fixed: after an update that took over without a reboot, the previous service loop could
+  keep running next to the new one for up to one check interval.
+
 ## 1.3
 
 - Settings, log and the list of adb devices moved out of the module folder to

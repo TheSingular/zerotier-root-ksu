@@ -42,8 +42,14 @@ version=$(sed -n 's/^version=//p' "$NEW/module.prop" | head -n 1)
 n=0
 while { [ -d "$ZTROOT/.busy" ] || [ -d "$LIVE/.busy" ]; } && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
 
-# Stop the old service loop.
-for p in $(pgrep -f "$ID/service[.]sh"); do kill "$p" 2>/dev/null; done
+# Stop the old service loop. Android's shell only acts on the signal when the "sleep" it is
+# waiting for ends, so that sleep is ended as well; whatever is left after a second is killed.
+for p in $(pgrep -f "$ID/service[.]sh"); do
+    kill "$p" 2>/dev/null
+    for c in $(pgrep -P "$p"); do kill "$c" 2>/dev/null; done
+done
+sleep 1
+for p in $(pgrep -f "$ID/service[.]sh"); do kill -9 "$p" 2>/dev/null; done
 
 # The daemon keeps running across the swap unless its binary changed.
 daemon="daemon kept running"
