@@ -1,0 +1,45 @@
+name: Build
+
+# Nightly builds happen by themselves; a stable build is started by hand (Actions > Build >
+# Run workflow). Either one only publishes when there is something new, see build/ci.sh.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "stable = ZeroTier's latest release, nightly = ZeroTier's development branch"
+        type: choice
+        options: [stable, nightly]
+        default: stable
+      force:
+        description: "Build even when nothing changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-aarch64-linux-gnu make zip file
+
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+        run: build/ci.sh "$CHANNEL" "$FORCE"

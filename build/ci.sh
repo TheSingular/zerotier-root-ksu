@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# What the GitHub workflow runs: decide whether there is something new for a channel, and if
+# so build the daemon, pack the module, publish a release and point the channel's update file
+# at it.
+#
+# Usage: build/ci.sh stable|nightly [true]     "true" builds even when nothing changed
+#   stable    ZeroTier's latest release tag
+#   nightly   ZeroTier's development branch
+# Needs GITHUB_REPOSITORY and a GH_TOKEN that may write contents.
+set -euo pipefail
+
+channel=${1:?usage: build/ci.sh stable|nightly [true]}
+force=${2:-false}
+repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
+root=$(cd "$(dirname "$0")/.." && pwd)
+upstream=https://github.com/zerotier/ZeroTierOne
+cd "$root"
+
+case "$channel" in
+    stable)
+        ref=$(git ls-remote --tags --refs "$upstream" | awk -F/ '{ print $3 }' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+        # An annotated tag has a second entry, ^{}, that names the commit itself.
+        commit=$(git ls-remote "$upstream" "refs/tags/$ref^{}" | cut -f1)
+        [ -n "$commit" ] || commit=$(git ls-remote "$upstream" "refs/tags/$ref" | cut -f1)
+        json=update.json
+        ;;
+    nightly)
+        ref=dev
+        commit=$(git ls-remote "$upstream" refs/heads/dev | cut -f1)
+        json=update-nightly.json
+        ;;
+    *)
+        echo "unknown channel: $channel" >&2
+        exit 1
+        ;;
+esac
+[ -n "$ref" ] && [ -n "$commit" ] || { echo "could not read $upstream" >&2; exit 1; }
+
+# What this build would be made of. The same key as last time means there is nothing new.
+key=$(printf '%s\n' "$channel" "$commit" "$(git rev-parse HEAD:module)" "$(git rev-parse HEAD:build)" "$(cat VERSION)" \
+    | sha256sum | cut -c1-20)
+last=$(sed -n 's/.*"built": *"\([^"]*\)".*/\1/p' "$json" 2>/dev/null || true)
+if [ "$key" = "$last" ] && [ "$force" != true ]; then
+    echo "$channel: nothing new since the last build (ZeroTier $ref at ${commit:0:7})"
+    exit 0
+fi
+
+build/build.sh "$ref"
+packed=$(build/package.sh "$channel" "$repo")
+version=$(sed -n 's/^version=//p' <<< "$packed")
+code=$(sed -n 's/^versionCode=//p' <<< "$packed")
+zip=$(tail -n 1 <<< "$packed")
+base=$(tr -d ' \n' < VERSION)
+
+notes=$(printf 'Module %s.\n\n```\n%s\n```\n\nChanges of the module: see CHANGELOG.md.\n' "$version" "$(cat module/bin/BUILD-INFO.txt)")
+if [ "$channel" = nightly ]; then
+    tag="nightly-$code"
+    gh release create "$tag" "$zip" --repo "$repo" --target "$GITHUB_SHA" --prerelease \
+        --title "$version" --notes "$notes"
+else
+    tag="v$base-zt$ref-$code"
+    gh release create "$tag" "$zip" --repo "$repo" --target "$GITHUB_SHA" --latest \
+        --title "$version" --notes "$notes"
+fi
+
+# The file the manager reads to find an update. "built" is this script's own bookkeeping.
+cat > "$json" <<EOF
+{
+  "version": "$version",
+  "versionCode": $code,
+  "zipUrl": "https://github.com/$repo/releases/download/$tag/$(basename "$zip")",
+  "changelog": "https://raw.githubusercontent.com/$repo/main/CHANGELOG.md",
+  "built": "$key"
+}
+EOF
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+git add "$json"
+git commit --quiet -m "$channel: $version"
+git push --quiet origin HEAD:main
+
+# Keep the seven newest nightly builds.
+if [ "$channel" = nightly ]; then
+    gh release list --repo "$repo" --limit 100 --json tagName,isPrerelease \
+        --jq '[.[] | select(.isPrerelease and (.tagName | startswith("nightly-"))) | .tagName] | sort | reverse | .[7:] | .[]' \
+        | while read -r old; do
+            gh release delete "$old" --repo "$repo" --yes --cleanup-tag
+        done
+fi
+echo "$channel: published $version as $tag"

@@ -1,0 +1,4 @@
+id=zerotier_root
+name=ZeroTier Root Service
+author=TheSingular
+description=Runs ZeroTier (built from the official source) as a root service next to any VPN app. Optional: adb on a fixed port that only answers over ZeroTier, for the devices you choose. Settings are in the WebUI; the Action button turns the service off and on. Do not run the ZeroTier app at the same time.

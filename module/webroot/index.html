@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ZeroTier Root Service</title>
+<!-- Served by the KernelSU manager: the sizes of the system bars as --window-inset-* variables.
+     Asking for it also makes the manager draw the page behind those bars. -->
+<link rel="stylesheet" href="/internal/insets.css">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f2f4f7; --card: #ffffff; --field: #f6f7f9; --text: #12161b; --muted: #57606b;
+  --line: #e1e5ea; --outline: #6b7480; --accent: #0f766e; --on-accent: #ffffff;
+  --ok: #166534; --ok-bg: #dcfce7; --warn: #92400e; --warn-bg: #fef3c7;
+  --bad: #b91c1c; --bad-bg: #fee2e2; --idle-bg: #e7eaee;
+  --toast: #20262d; --on-toast: #f3f5f7; --toast-bad: #991b1b; --on-toast-bad: #ffffff;
+  --top: var(--window-inset-top, env(safe-area-inset-top, 0px));
+  --right: var(--window-inset-right, env(safe-area-inset-right, 0px));
+  --bottom: var(--window-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --left: var(--window-inset-left, env(safe-area-inset-left, 0px));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1012; --card: #171a1e; --field: #101215; --text: #e8eaed; --muted: #9aa3ad;
+    --line: #2a2f36; --outline: #8b949e; --accent: #2dd4bf; --on-accent: #042f2b;
+    --ok: #4ade80; --ok-bg: #12301d; --warn: #fbbf24; --warn-bg: #33270c;
+    --bad: #f87171; --bad-bg: #3a1616; --idle-bg: #262a30;
+    --toast: #e8eaed; --on-toast: #14171a; --toast-bad: #fca5a5; --on-toast-bad: #2a0808;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: calc(14px + var(--top)) calc(16px + var(--right)) calc(96px + var(--bottom)) calc(16px + var(--left));
+  -webkit-tap-highlight-color: transparent;
+}
+/* The page is drawn behind the status bar. This strip keeps scrolled content from showing
+   through between the clock and the icons. */
+body::before { content: ""; position: fixed; z-index: 5; top: 0; left: 0; right: 0; height: var(--top); background: var(--bg); }
+/* The on-screen keyboard lies over the page; this leaves room to scroll a field above it. */
+body.typing { padding-bottom: 55vh; }
+main { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+h1 { font-size: 1.3rem; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 1rem; margin: 0; }
+h3 { font-size: 0.875rem; margin: 0; font-weight: 600; }
+p { margin: 0; }
+.mono { font-family: ui-monospace, "Roboto Mono", "DejaVu Sans Mono", monospace; font-size: 0.92em; }
+.muted { color: var(--muted); }
+.small { font-size: 0.875rem; }
+.wrap { overflow-wrap: anywhere; }
+.hide { display: none !important; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.row { display: flex; align-items: center; gap: 12px; }
+.row.loose { flex-wrap: wrap; gap: 6px 12px; }
+.row > .grow { flex: 1 1 auto; min-width: 0; }
+.opt { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.opt > .grow { flex: 1 1 auto; min-width: 0; }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+.pill { flex: none; display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+  white-space: nowrap; background: var(--idle-bg); color: var(--muted); }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+
+.switch { position: relative; flex: none; width: 52px; height: 32px; }
+.switch input { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); margin: 0; opacity: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--field); border: 2px solid var(--outline);
+  transition: background 0.15s, border-color 0.15s; pointer-events: none; }
+.switch span::after { content: ""; position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--outline); transition: transform 0.15s, width 0.15s, height 0.15s, top 0.15s, left 0.15s; }
+.switch input:checked + span { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + span::after { top: 2px; left: 2px; width: 24px; height: 24px; transform: translateX(20px); background: var(--on-accent); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + span { opacity: 0.45; }
+
+button, input { font: inherit; color: inherit; }
+.btn { flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--outline); background: transparent;
+  font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.danger { color: var(--bad); border-color: var(--line); }
+.btn.danger.armed { background: var(--bad-bg); border-color: var(--bad); }
+.btn.text { min-height: 32px; padding: 0 8px; border-color: transparent; color: var(--accent); font-size: 0.875rem; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn:focus-visible, .field:focus-visible, summary:focus-visible, .x:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field { min-height: 44px; width: 100%; min-width: 0; padding: 0 12px; border-radius: 10px; border: 1px solid var(--outline); background: var(--field); }
+.field:disabled { opacity: 0.45; }
+.field.port { width: 6.5em; flex: none; }
+.seg { flex: none; display: inline-flex; border: 1px solid var(--outline); border-radius: 10px; overflow: hidden; }
+.seg button { min-height: 40px; padding: 0 12px; border: 0; background: transparent; font-weight: 600; font-size: 0.875rem; cursor: pointer; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--outline); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.seg button:disabled { opacity: 0.45; cursor: default; }
+
+.net, .dev { padding: 12px 0; border-top: 1px solid var(--line); }
+.net:first-child, .dev:first-child { border-top: 0; padding-top: 0; }
+.net:last-child { padding-bottom: 4px; }
+.dev:last-child { padding-bottom: 0; }
+.net .name, .dev .name { font-weight: 600; }
+.note { padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 0.875rem; }
+.note.plain { background: var(--card); color: var(--muted); border: 1px dashed var(--outline); }
+
+details > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 28px; border-radius: 6px; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: ""; width: 7px; height: 7px; margin: 0 4px 0 2px; border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
+details[open] > summary::before { transform: rotate(45deg); }
+details > .body { margin-top: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+th, td { text-align: left; padding: 7px 8px 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+th { border-top: 0; padding-top: 0; color: var(--muted); font-weight: 600; }
+td:last-child, th:last-child { text-align: right; padding-right: 0; white-space: nowrap; }
+.log { padding: 12px; border-radius: 10px; background: var(--field); border: 1px solid var(--line);
+  font-size: 0.78rem; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+.log > div { padding-left: 1.4em; text-indent: -1.4em; }
+.log > .day { color: var(--muted); padding-top: 6px; }
+.log > .day:first-child { padding-top: 0; }
+footer { text-align: center; padding: 4px 8px 0; }
+
+#toast { position: fixed; z-index: 10; left: calc(16px + var(--left)); right: calc(16px + var(--right)); bottom: calc(16px + var(--bottom));
+  max-width: 608px; margin: 0 auto; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 8px 8px 16px;
+  border-radius: 12px; background: var(--toast); color: var(--on-toast); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); font-size: 0.9rem; }
+#toast.bad { background: var(--toast-bad); color: var(--on-toast-bad); }
+#toast > .grow { flex: 1 1 auto; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.spin { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; font-size: 1.3rem; line-height: 1; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  .switch span, .switch span::after, details > summary::before { transition: none; }
+  .spin { animation-duration: 2.4s; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div id="preview" class="note plain hide">Preview with made-up data: this page is not running inside KernelSU.</div>
+
+  <section class="card stack" aria-labelledby="t-service">
+    <div class="row">
+      <h1 id="t-service" class="grow">ZeroTier</h1>
+      <label class="switch">
+        <input id="mode" type="checkbox" role="switch" aria-label="ZeroTier service">
+        <span></span>
+      </label>
+    </div>
+    <div class="row loose">
+      <span id="state" class="pill">…</span>
+      <span id="node" class="small muted wrap grow"></span>
+    </div>
+  </section>
+
+  <section class="card stack" aria-labelledby="t-networks">
+    <h2 id="t-networks">Networks</h2>
+    <div id="networks"></div>
+    <p id="nonet" class="small muted hide"></p>
+    <form id="joinform" class="row">
+      <input id="joinid" class="field mono grow" type="text" autocomplete="off" autocapitalize="none" autocorrect="off"
+             spellcheck="false" maxlength="40" enterkeyhint="go" placeholder="Network ID" aria-label="ID of a network to join">
+      <button id="join" class="btn primary" type="submit" disabled>Join</button>
+    </form>
+  </section>
+
+  <section class="card stack" aria-labelledby="t-adb">
+    <div class="row">
+      <h2 id="t-adb" class="grow">adb over ZeroTier</h2>
+      <label class="switch">
+        <input id="adbon" type="checkbox" role="switch" aria-label="adb over ZeroTier">
+        <span></span>
+      </label>
+    </div>
+    <div class="row loose">
+      <span id="adbstate" class="pill">…</span>
+      <div id="adbhint" class="small wrap grow"></div>
+    </div>
+    <form id="adbform" class="row">
+      <label for="adbport" class="small muted grow">TCP port</label>
+      <input id="adbport" class="field mono port" type="number" inputmode="numeric" min="1024" max="65535" step="1" enterkeyhint="done">
+      <button id="adbsave" class="btn" type="submit" disabled>Save</button>
+    </form>
+    <hr class="rule">
+    <div class="row loose">
+      <h3 class="grow">Who may connect</h3>
+      <div class="seg" role="group" aria-label="Who may connect">
+        <button id="fromlisted" type="button" aria-pressed="false">Chosen devices</button>
+        <button id="fromall" type="button" aria-pressed="false">Every member</button>
+      </div>
+    </div>
+    <div id="chosen" class="stack">
+      <div id="devices"></div>
+      <p id="nodevices" class="small muted hide">No device is known yet. Add one by its ID below.</p>
+      <form id="allowform" class="stack">
+        <div class="row">
+          <input id="allowid" class="field mono grow" type="text" autocomplete="off" autocapitalize="none" autocorrect="off"
+                 spellcheck="false" maxlength="20" placeholder="Device ID" aria-label="ID of a device to allow">
+          <input id="allowname" class="field grow" type="text" autocomplete="off" maxlength="40" enterkeyhint="done"
+                 placeholder="Name" aria-label="Name for that device">
+        </div>
+        <div><button id="allowadd" class="btn" type="submit" disabled>Allow this device</button></div>
+      </form>
+    </div>
+    <p id="whonote" class="small muted"></p>
+  </section>
+
+  <section class="card stack" aria-labelledby="t-conn">
+    <h2 id="t-conn">Connections ZeroTier uses</h2>
+    <div>
+      <div class="opt"><span class="grow">Mobile data</span>
+        <label class="switch"><input id="use_mobile" type="checkbox" role="switch" aria-label="Use mobile data"><span></span></label></div>
+      <div class="opt"><span class="grow">Wi-Fi</span>
+        <label class="switch"><input id="use_wifi" type="checkbox" role="switch" aria-label="Use Wi-Fi"><span></span></label></div>
+      <div class="opt"><span class="grow">IPv6</span>
+        <label class="switch"><input id="use_ipv6" type="checkbox" role="switch" aria-label="Use IPv6"><span></span></label></div>
+      <div class="opt"><span class="grow">Slow relay when nothing else gets through</span>
+        <label class="switch"><input id="tcp_relay" type="checkbox" role="switch" aria-label="Fall back to a TCP relay"><span></span></label></div>
+    </div>
+    <div id="connnote" class="note hide"></div>
+    <p class="small muted">A change takes up to half a minute. Switching off the connection the phone is on takes ZeroTier
+      offline until another one is available.</p>
+  </section>
+
+  <section class="card stack" aria-labelledby="t-behaviour">
+    <h2 id="t-behaviour">Service</h2>
+    <div>
+      <div class="opt"><span class="grow">Start with the phone</span>
+        <label class="switch"><input id="boot" type="checkbox" role="switch" aria-label="Start with the phone"><span></span></label></div>
+      <div class="opt"><span class="grow">Check itself every</span>
+        <div class="seg" role="group" aria-label="Check interval">
+          <button id="i60" type="button" aria-pressed="false">1 min</button>
+          <button id="i180" type="button" aria-pressed="false">3 min</button>
+          <button id="i600" type="button" aria-pressed="false">10 min</button>
+        </div></div>
+    </div>
+    <div class="row loose">
+      <button id="restart" class="btn" type="button">Restart ZeroTier</button>
+      <button id="apply" class="btn" type="button">Check now</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary><h2>Peers</h2><span id="peercount" class="small muted"></span></summary>
+      <div class="body">
+        <table>
+          <thead><tr><th>Device</th><th>Role</th><th>Link</th><th>Delay</th></tr></thead>
+          <tbody id="peers"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary><h2>Log</h2></summary>
+      <div class="body">
+        <div id="log" class="log mono" tabindex="0" aria-label="Log lines"></div>
+      </div>
+    </details>
+  </section>
+
+  <footer class="small muted stack">
+    <p>Keep the ZeroTier app off while this service is on: both would use the same identity.</p>
+    <p id="build" class="wrap"></p>
+  </footer>
+</main>
+
+<div id="toast" class="hide" role="status" aria-live="polite">
+  <span id="spin" class="spin hide" aria-hidden="true"></span>
+  <span id="toasttext" class="grow"></span>
+  <button id="dismiss" class="x hide" type="button" aria-label="Dismiss">×</button>
+</div>
+
+<script>
+"use strict";
+
+const HELPER = "sh /data/adb/modules/zerotier_root/webui.sh ";
+const PORT_RULE = "The port is a number from 1024 to 65535.";
+const SWITCHES = ["use_mobile", "use_wifi", "use_ipv6", "tcp_relay", "boot"];
+const SWITCH_FIELD = { use_mobile: "useMobile", use_wifi: "useWifi", use_ipv6: "useIpv6", tcp_relay: "tcpRelay", boot: "boot" };
+const $ = (id) => document.getElementById(id);
+const bridge = typeof ksu === "undefined" ? null : ksu;
+
+let busy = false;        // an action is running
+let last = null;         // the state on screen
+let epoch = 0;           // raised by every action; a status answer from before it is dropped
+let seen = null;         // the networks at the last check, to notice changes
+let armed = null;        // { key, until }: a button or switch that was tapped once and needs a second tap
+let polling = false;
+let portEdited = false;  // the port field holds something typed and not saved
+let readError = "";
+let readShown = false;   // the message on screen is about a failed status read
+let serial = 0;
+
+// ---- Root commands -----------------------------------------------------------------------
+
+// Runs a command in a root shell and resolves to { errno, stdout, stderr }. The manager's
+// spawn call returns at once and reports output and exit code through the object under
+// window[name]; its exec call would hold up the whole page until the command has finished.
+function sh(command, seconds) {
+  if (!bridge) return preview(command);
+  return new Promise((resolve) => {
+    const name = "_zt_" + Date.now().toString(36) + "_" + serial++;
+    const out = [];
+    const err = [];
+    const quiet = { emit() {} };
+    let open = true;
+    let timer = 0;
+    const finish = (errno) => {
+      if (!open) return;
+      open = false;
+      clearTimeout(timer);
+      // The manager may still deliver an error object after the exit code.
+      window[name] = { stdout: quiet, stderr: quiet, emit() {} };
+      setTimeout(() => { delete window[name]; }, 10000);
+      resolve({ errno, stdout: out.join("\n"), stderr: err.join("\n") });
+    };
+    const collect = (lines) => ({ emit(event, data) { if (event === "data") lines.push(String(data)); } });
+    timer = setTimeout(() => { err.push("No answer from the root shell."); finish(-2); }, seconds * 1000);
+    try {
+      if (bridge.spawn) {
+        window[name] = {
+          stdout: collect(out),
+          stderr: collect(err),
+          emit(event, data) { if (event === "exit") finish(Number(data)); },
+        };
+        bridge.spawn(command, "[]", "{}", name);
+      } else {
+        window[name] = (errno, stdout, stderr) => {
+          out.push(stdout || "");
+          err.push(stderr || "");
+          finish(Number(errno));
+        };
+        bridge.exec(command, "{}", name);
+      }
+    } catch (error) {
+      err.push(String(error));
+      finish(-1);
+    }
+  });
+}
+
+// The arguments are fixed words, hex IDs, digits or base64: checked before they get here,
+// and again by the script.
+const helper = (args, seconds) => sh(HELPER + args, seconds);
+
+// ---- Small helpers -----------------------------------------------------------------------
+
+function el(tag, className, content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function pill(node, label, kind) {
+  node.textContent = label;
+  node.className = "pill" + (kind ? " " + kind : "");
+}
+
+function switchNode(label, checked, onChange) {
+  const wrap = el("label", "switch");
+  const input = el("input");
+  input.type = "checkbox";
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-label", label);
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input));
+  wrap.append(input, el("span"));
+  return wrap;
+}
+
+// A line for an address. A long one may wrap after a colon; nothing is added to its text.
+function addressLine(text) {
+  const node = el("div", "mono small wrap");
+  const parts = text.split(":");
+  parts.forEach((part, index) => {
+    if (index === parts.length - 1) {
+      node.append(part);
+    } else {
+      node.append(part + ":", document.createElement("wbr"));
+    }
+  });
+  return node;
+}
+
+function decode(base64) {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(base64 || ""), (c) => c.charCodeAt(0)));
+  } catch (error) {
+    return "";
+  }
+}
+
+function encode(text) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+}
+
+// The MAC address a device has on a network (the same rule as in ZeroTier's node/MAC.hpp).
+function ztMac(network, device) {
+  const n = (index) => parseInt(network.substr(index * 2, 2), 16);
+  const a = (index) => parseInt(device.substr(index * 2, 2), 16);
+  let first = (n(7) & 0xfe) | 0x02;
+  if (first === 0x52) first = 0x32;
+  return [first, a(0) ^ n(6), a(1) ^ n(5), a(2) ^ n(4), a(3) ^ n(3), a(4) ^ n(2)]
+    .map((byte) => byte.toString(16).padStart(2, "0")).join(":");
+}
+
+const cleanHex = (value, length) => value.toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, length);
+const cleanName = (value) => value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40);
+const lastLine = (text) => String(text || "").trim().split("\n").pop().trim();
+const fingerprint = (state) => JSON.stringify(state.networks.map((n) => [n.id, n.status, n.assignedAddresses]));
+const isArmed = (key) => armed !== null && armed.key === key && Date.now() < armed.until;
+
+// Remembers a first tap for five seconds; the page is drawn again when that time is over.
+function arm(key) {
+  armed = { key, until: Date.now() + 5000 };
+  setTimeout(() => {
+    if (armed === null || Date.now() < armed.until) return;
+    armed = null;
+    built.networks = "";
+    if (last !== null && !busy) render(last);
+  }, 5050);
+}
+
+// kind: "work" (with a spinner), "bad" (stays until dismissed) or nothing.
+function toast(message, kind) {
+  const box = $("toast");
+  if (!message) {
+    box.className = "hide";
+    return;
+  }
+  $("toasttext").textContent = message;
+  box.className = kind === "bad" ? "bad" : "";
+  $("spin").classList.toggle("hide", kind !== "work");
+  $("dismiss").classList.toggle("hide", kind !== "bad");
+}
+
+// ---- Rendering ---------------------------------------------------------------------------
+
+const NETWORK_STATES = {
+  OK: ["Connected", "ok"],
+  ACCESS_DENIED: ["Waiting for approval", "warn"],
+  REQUESTING_CONFIGURATION: ["Connecting…", ""],
+  NOT_FOUND: ["Not found", "bad"],
+  PORT_ERROR: ["Interface error", "bad"],
+  CLIENT_TOO_OLD: ["Client too old", "bad"],
+  AUTHENTICATION_REQUIRED: ["Sign-in required", "warn"],
+};
+
+const NETWORK_NOTES = {
+  ACCESS_DENIED: "The owner of this network still has to approve this device (ID %s).",
+  NOT_FOUND: "No network answers to this ID. Check it, then leave and join again.",
+  AUTHENTICATION_REQUIRED: "This network asks for a sign-in, which this build of ZeroTier does not include.",
+};
+
+// True when this part of the page has to be rebuilt because what it shows has changed. A part
+// that is left alone keeps its buttons, so a tap never lands on one that is being replaced.
+const built = {};
+function changed(part, content) {
+  const text = JSON.stringify(content);
+  if (built[part] === text) return false;
+  built[part] = text;
+  return true;
+}
+
+function renderNetworks(state) {
+  const device = state.info ? String(state.info.address || "") : "";
+  const shown = state.networks.map((n) => [n.id, n.nwid, n.name, n.status, n.assignedAddresses, n.allowManaged, n.allowGlobal]);
+  if (!changed("networks", [state.mode, state.daemon, device, shown])) return;
+  const list = $("networks");
+  list.replaceChildren();
+  for (const network of state.networks) {
+    const id = String(network.id || network.nwid || "");
+    const [label, kind] = NETWORK_STATES[network.status] || [String(network.status || "Unknown"), ""];
+    const item = el("div", "net stack");
+    const head = el("div", "row loose");
+    const status = el("span");
+    pill(status, label, kind);
+    head.append(el("div", "name grow wrap", network.name || "Unnamed network"), status);
+    item.append(head, el("div", "mono muted small wrap", id));
+    const addresses = Array.isArray(network.assignedAddresses) ? network.assignedAddresses.map(String) : [];
+    addresses.sort((a, b) => a.includes(":") - b.includes(":"));
+    for (const address of addresses) item.append(addressLine(address));
+    const note = NETWORK_NOTES[network.status];
+    if (note) item.append(el("div", "note", note.replace("%s", device)));
+
+    const options = el("div");
+    const managed = el("div", "opt small");
+    managed.append(el("span", "grow", "Addresses and routes from this network"),
+      switchNode("Addresses and routes from " + (network.name || id), network.allowManaged !== false, (input) => managedTapped(input, id)));
+    const global = el("div", "opt small");
+    global.append(el("span", "grow", "Also routes to public addresses"),
+      switchNode("Routes to public addresses from " + (network.name || id), network.allowGlobal === true,
+        (input) => act("net " + id + " global " + (input.checked ? "on" : "off"), "Changing the network…")));
+    options.append(managed, global);
+    item.append(options);
+
+    const leaveArmed = isArmed("leave " + id);
+    const leave = el("button", "btn danger" + (leaveArmed ? " armed" : ""), leaveArmed ? "Tap again to leave" : "Leave");
+    leave.type = "button";
+    leave.addEventListener("click", () => leaveTapped(leave, id));
+    const actions = el("div");
+    actions.append(leave);
+    item.append(actions);
+    list.append(item);
+  }
+  const empty = $("nonet");
+  if (state.mode !== "on") empty.textContent = "Switch the service on to see and join networks.";
+  else empty.textContent = state.daemon ? "Not in any network yet." : "";
+  empty.classList.toggle("hide", state.networks.length > 0 || empty.textContent === "");
+}
+
+// The devices to choose from: the ones already allowed, and the members this phone has
+// talked to. ZeroTier's own servers and this phone itself are left out.
+function deviceRows(state) {
+  const self = state.info ? String(state.info.address || "") : "";
+  const rows = new Map();
+  for (const entry of state.allow) rows.set(entry.id, { id: entry.id, name: decode(entry.name), allowed: true, link: "" });
+  for (const peer of state.peers) {
+    const id = String(peer.address || "");
+    if (peer.role !== "LEAF" || id === self || !/^[0-9a-f]{10}$/.test(id)) continue;
+    if (!rows.has(id)) rows.set(id, { id, name: "", allowed: false, link: "" });
+    const direct = Array.isArray(peer.paths) && peer.paths.some((path) => path.preferred);
+    // Without the delay: it changes at every refresh, and the list should only be rebuilt when
+    // something about a device really changes.
+    rows.get(id).link = direct ? "direct" : "relayed";
+  }
+  for (const row of rows.values()) {
+    row.address = "";
+    row.controller = false;
+    for (const network of state.networks) {
+      const networkId = String(network.id || "");
+      if (!/^[0-9a-f]{16}$/.test(networkId)) continue;
+      if (networkId.startsWith(row.id)) row.controller = true;
+      const mac = ztMac(networkId, row.id);
+      const found = state.neigh.find((pair) => pair[1] === mac);
+      if (found) row.address = found[0];
+    }
+  }
+  return [...rows.values()].sort((a, b) => (b.allowed - a.allowed) || a.id.localeCompare(b.id));
+}
+
+function renderDevices(state) {
+  const rows = deviceRows(state);
+  if (!changed("devices", rows)) return;
+  const list = $("devices");
+  list.replaceChildren();
+  for (const row of rows) {
+    const item = el("div", "dev");
+    const line = el("div", "row");
+    const text = el("div", "grow");
+    const detail = [row.id];
+    if (row.address) detail.push(row.address);
+    if (row.controller) detail.push("runs the network");
+    if (row.link) detail.push(row.link);
+    text.append(el("div", "name wrap", row.name || "Unnamed device"), el("div", "mono muted small wrap", detail.join(" · ")));
+    line.append(text);
+    if (row.allowed) {
+      const rename = el("button", "btn text", "Name");
+      rename.type = "button";
+      rename.addEventListener("click", () => {
+        $("allowid").value = row.id;
+        $("allowname").value = row.name;
+        $("allowname").focus();
+        refreshAllowButton();
+      });
+      line.append(rename);
+    }
+    line.append(switchNode("Allow " + (row.name || row.id), row.allowed, (input) => {
+      if (input.checked) act("allow " + row.id + " " + encode(row.name), "Allowing the device…");
+      else act("deny " + row.id, "Taking the device off the list…");
+    }));
+    item.append(line);
+    list.append(item);
+  }
+  $("nodevices").classList.toggle("hide", rows.length > 0);
+}
+
+function renderAdb(state) {
+  const on = state.adbPort !== "";
+  const listed = state.adbFrom !== "all";
+  $("adbon").checked = on;
+  const field = $("adbport");
+  if (!portEdited && document.activeElement !== field) field.value = on ? state.adbPort : (field.value || "5555");
+  const hint = $("adbhint");
+  hint.replaceChildren();
+  const label = $("adbstate");
+  if (!on) {
+    pill(label, "Off", "");
+  } else if (state.mode !== "on") {
+    pill(label, "Service off", "");
+  } else if (state.adbd !== "running") {
+    pill(label, "USB debugging off", "warn");
+    hint.append(el("div", "muted", "Switch on USB debugging in the developer options."));
+  } else if (state.adbProp !== state.adbPort) {
+    pill(label, "Not applied yet", "warn");
+  } else if (listed && state.allow.length === 0) {
+    pill(label, "Nobody may connect", "warn");
+    hint.append(el("div", "muted", "Allow a device below."));
+  } else {
+    pill(label, "Listening", "ok");
+    let targets = 0;
+    for (const network of state.networks) {
+      if (network.status !== "OK" || !Array.isArray(network.assignedAddresses)) continue;
+      for (const address of network.assignedAddresses) {
+        if (String(address).includes(":")) continue;
+        hint.append(el("div", "mono", "adb connect " + String(address).split("/")[0] + ":" + state.adbPort));
+        targets++;
+      }
+    }
+    if (!targets) hint.append(el("div", "muted", "No ZeroTier address to connect to yet."));
+  }
+  $("fromlisted").setAttribute("aria-pressed", String(listed));
+  $("fromall").setAttribute("aria-pressed", String(!listed));
+  $("chosen").classList.toggle("hide", !listed);
+  $("whonote").textContent = listed
+    ? "Only the devices switched on here get through, whatever address they use. adb still checks the computer's key. A change of port restarts the debugging service, so open adb sessions drop for a moment."
+    : "Every member of your ZeroTier networks gets through to the port. adb still checks the computer's key. A change of port restarts the debugging service, so open adb sessions drop for a moment.";
+  if (listed) renderDevices(state);
+}
+
+function renderOptions(state) {
+  for (const key of SWITCHES) $(key).checked = state[SWITCH_FIELD[key]] !== "off";
+  for (const seconds of ["60", "180", "600"]) $("i" + seconds).setAttribute("aria-pressed", String(state.interval === seconds));
+  const note = $("connnote");
+  const noTransport = state.useMobile === "off" && state.useWifi === "off";
+  note.textContent = noTransport ? "With mobile data and Wi-Fi both off, ZeroTier has no connection it may use." : "";
+  note.classList.toggle("hide", !noTransport);
+}
+
+function renderPeers(state) {
+  const roles = { LEAF: "Device", PLANET: "Root server", MOON: "Moon" };
+  const rows = state.peers.map((peer) => {
+    const direct = Array.isArray(peer.paths) && peer.paths.some((path) => path.preferred);
+    return [
+      String(peer.address || ""),
+      roles[peer.role] || String(peer.role || ""),
+      peer.tunneled ? "Tunnelled" : (direct ? "Direct" : "Relayed"),
+      peer.latency >= 0 ? peer.latency + " ms" : "–",
+    ];
+  });
+  if (!changed("peers", rows)) return;
+  const body = $("peers");
+  body.replaceChildren();
+  for (const cells of rows) {
+    const row = el("tr");
+    row.append(el("td", "mono", cells[0]), el("td", "", cells[1]), el("td", "", cells[2]), el("td", "", cells[3]));
+    body.append(row);
+  }
+  $("peercount").textContent = rows.length ? "(" + rows.length + ")" : "";
+}
+
+// Every line of the log starts with date and time. The date is shown once per day, which
+// keeps the lines short enough for a phone.
+function renderLog(state) {
+  if (!changed("log", state.log)) return;
+  const box = $("log");
+  const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  box.replaceChildren();
+  let day = "";
+  for (const line of decode(state.log).split("\n")) {
+    if (line === "") continue;
+    const stamped = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2} .*)$/.exec(line);
+    if (stamped && stamped[1] !== day) {
+      day = stamped[1];
+      box.append(el("div", "day", day));
+    }
+    box.append(el("div", "", stamped ? stamped[2] : line));
+  }
+  if (!box.firstChild) box.append(el("div", "muted", "Nothing logged yet."));
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function render(state) {
+  last = state;
+  const on = state.mode === "on";
+  const info = state.info;
+  $("mode").checked = on;
+  if (!on) pill($("state"), "Off", "");
+  else if (!state.daemon || !info) pill($("state"), "Not running", "bad");
+  else if (!info.online) pill($("state"), "No connection", "warn");
+  else if (info.tcpFallbackActive) pill($("state"), "Online, relayed", "warn");
+  else pill($("state"), "Online", "ok");
+  if (info) $("node").textContent = "Device ID " + info.address + " · ZeroTier " + info.version;
+  else if (on) $("node").textContent = "The ZeroTier daemon is not answering.";
+  else $("node").textContent = "ZeroTier is stopped, its routes and the adb port are closed.";
+  renderNetworks(state);
+  renderAdb(state);
+  renderOptions(state);
+  renderPeers(state);
+  renderLog(state);
+  const version = decode(state.module);
+  $("build").textContent = (version ? "Module " + version + " · " : "") + decode(state.build).trim();
+  setBusy(busy);
+}
+
+function refreshAllowButton() {
+  $("allowadd").disabled = busy || cleanHex($("allowid").value, 10).length !== 10;
+}
+
+function setBusy(value) {
+  busy = value;
+  for (const node of document.querySelectorAll("main button, main input")) node.disabled = value;
+  if (value) return;
+  const on = last !== null && last.mode === "on";
+  $("joinid").disabled = !on;
+  $("join").disabled = !on || cleanHex($("joinid").value, 16).length !== 16;
+  const saved = last !== null ? last.adbPort : "";
+  $("adbsave").disabled = saved === "" || $("adbport").value.trim() === saved;
+  $("restart").disabled = !on;
+  refreshAllowButton();
+}
+
+// ---- Reading the state and changing it ---------------------------------------------------
+
+// Resolves to the state, or to null when it could not be read or an action has started since.
+async function refresh() {
+  const mine = epoch;
+  const result = await helper("status", 20);
+  if (mine !== epoch) return null;
+  let state = null;
+  try {
+    state = JSON.parse(result.stdout);
+  } catch (error) {
+    state = null;
+  }
+  if (!state || !Array.isArray(state.networks) || !Array.isArray(state.peers)) {
+    readError = "Could not read the state: " + (lastLine(result.stderr || result.stdout) || "no answer from the module's script");
+    pill($("state"), "Unknown", "bad");
+    return null;
+  }
+  if (!Array.isArray(state.allow)) state.allow = [];
+  if (!Array.isArray(state.neigh)) state.neigh = [];
+  readError = "";
+  render(state);
+  return state;
+}
+
+async function act(args, working) {
+  if (busy) return;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  epoch++;
+  readShown = false;
+  setBusy(true);
+  toast(working, "work");
+  const result = await helper(args, 150);
+  const state = await refresh();
+  if (state) seen = fingerprint(state);
+  setBusy(false);
+  if (result.errno !== 0) toast(lastLine(result.stderr || result.stdout) || "The command failed.", "bad");
+  else if (!state) toast(readError, "bad");
+  else toast("");
+}
+
+async function poll() {
+  if (busy || polling || document.visibilityState !== "visible") return;
+  polling = true;
+  try {
+    const mine = epoch;
+    const state = await refresh();
+    if (mine !== epoch || busy) return;
+    if (!state) {
+      toast(readError, "bad");
+      readShown = true;
+      return;
+    }
+    if (readShown) {
+      toast("");
+      readShown = false;
+    }
+    const now = fingerprint(state);
+    if (seen !== null && now !== seen && state.mode === "on") {
+      // A network was approved, got an address or went away by itself. The service adjusts
+      // its routing rules now instead of at its next check, which can be minutes away.
+      await helper("apply", 60);
+      if (mine !== epoch || busy) return;
+      await refresh();
+    }
+    seen = now;
+  } finally {
+    polling = false;
+  }
+}
+
+function leaveTapped(button, id) {
+  if (busy || !/^[0-9a-f]{16}$/.test(id)) return;
+  if (isArmed("leave " + id)) {
+    armed = null;
+    act("leave " + id, "Leaving the network…");
+    return;
+  }
+  arm("leave " + id);
+  button.classList.add("armed");
+  button.textContent = "Tap again to leave";
+}
+
+// Without its managed addresses the phone has no address on the network, so switching that
+// off takes a second tap.
+function managedTapped(input, id) {
+  if (input.checked) {
+    act("net " + id + " managed on", "Changing the network…");
+    return;
+  }
+  if (isArmed("managed " + id)) {
+    armed = null;
+    act("net " + id + " managed off", "Changing the network…");
+    return;
+  }
+  input.checked = true;
+  arm("managed " + id);
+  toast("This takes away the phone's addresses on that network. Switch it off again within five seconds to do it.", "bad");
+}
+
+function typedPort() {
+  const typed = $("adbport").value.trim();
+  if (!/^[0-9]{4,5}$/.test(typed)) return null;
+  const port = Number(typed);
+  return port >= 1024 && port <= 65535 ? port : null;
+}
+
+$("mode").addEventListener("change", (event) => {
+  const on = event.target.checked;
+  act("mode " + (on ? "on" : "off"), on ? "Starting ZeroTier…" : "Stopping ZeroTier and closing the adb port…");
+});
+
+$("joinid").addEventListener("input", (event) => {
+  const id = cleanHex(event.target.value, 16);
+  if (event.target.value !== id) event.target.value = id;
+  $("join").disabled = busy || id.length !== 16 || last === null || last.mode !== "on";
+});
+
+$("joinform").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const id = cleanHex($("joinid").value, 16);
+  if (busy || id.length !== 16 || last === null) return;
+  if (last.networks.some((network) => network.id === id)) {
+    toast("This device is in that network already.", "bad");
+    return;
+  }
+  $("joinid").value = "";
+  act("join " + id, "Joining the network…");
+});
+
+$("adbon").addEventListener("change", (event) => {
+  if (!event.target.checked) {
+    portEdited = false;
+    act("adb off", "Closing the adb port…");
+    return;
+  }
+  const port = typedPort();
+  if (port === null) {
+    event.target.checked = false;
+    toast(PORT_RULE, "bad");
+    return;
+  }
+  portEdited = false;
+  act("adb " + port, "Opening the adb port…");
+});
+
+$("adbport").addEventListener("input", () => {
+  const saved = last !== null ? last.adbPort : "";
+  portEdited = $("adbport").value.trim() !== saved;
+  $("adbsave").disabled = busy || saved === "" || !portEdited;
+});
+
+$("adbform").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (busy || last === null || last.adbPort === "") return;
+  const port = typedPort();
+  if (port === null) {
+    toast(PORT_RULE, "bad");
+    return;
+  }
+  portEdited = false;
+  act("adb " + port, "Moving adb to port " + port + "…");
+});
+
+$("fromlisted").addEventListener("click", () => {
+  if (last !== null && last.adbFrom !== "listed") act("set adb_from listed", "Limiting adb to chosen devices…");
+});
+
+$("fromall").addEventListener("click", () => {
+  if (last !== null && last.adbFrom !== "all") act("set adb_from all", "Opening adb to every member…");
+});
+
+$("allowid").addEventListener("input", (event) => {
+  const id = cleanHex(event.target.value, 10);
+  if (event.target.value !== id) event.target.value = id;
+  refreshAllowButton();
+});
+
+$("allowform").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const id = cleanHex($("allowid").value, 10);
+  if (busy || id.length !== 10) return;
+  const name = cleanName($("allowname").value);
+  $("allowid").value = "";
+  $("allowname").value = "";
+  act("allow " + id + " " + encode(name), "Allowing the device…");
+});
+
+for (const key of SWITCHES) {
+  $(key).addEventListener("change", (event) => {
+    act("set " + key + " " + (event.target.checked ? "on" : "off"), "Saving…");
+  });
+}
+
+for (const seconds of ["60", "180", "600"]) {
+  $("i" + seconds).addEventListener("click", () => {
+    if (last !== null && last.interval !== seconds) act("set interval " + seconds, "Saving…");
+  });
+}
+
+$("restart").addEventListener("click", () => act("restart", "Restarting ZeroTier…"));
+$("apply").addEventListener("click", () => act("apply", "Checking…"));
+
+$("dismiss").addEventListener("click", () => {
+  toast("");
+  readShown = false;
+});
+
+// Nothing tells the page about the on-screen keyboard, so a focused field gets room below it
+// and is scrolled to the middle of the screen.
+if (window.matchMedia("(pointer: coarse)").matches) {
+  document.addEventListener("focusin", (event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || field.type === "checkbox") return;
+    document.body.classList.add("typing");
+    setTimeout(() => {
+      if (document.activeElement === field) field.scrollIntoView({ block: "center" });
+    }, 350);
+  });
+  document.addEventListener("focusout", () => document.body.classList.remove("typing"));
+}
+
+setInterval(poll, 6000);
+document.addEventListener("visibilitychange", poll);
+
+// ---- Preview outside KernelSU ------------------------------------------------------------
+
+const fake = {
+  mode: "on", boot: "on", adbPort: "5555", adbFrom: "listed", adbProp: "5555", adbd: "running",
+  useMobile: "on", useWifi: "on", useIpv6: "on", tcpRelay: "on", interval: "180", daemon: true,
+  allow: [{ id: "aaaaaaaaaa", name: btoa("Office PC") }],
+  neigh: [["10.10.10.7", ztMac("0011223344556677", "aaaaaaaaaa")]],
+  info: { address: "0123456789", online: true, tcpFallbackActive: false, version: "1.16.2" },
+  networks: [
+    { id: "0011223344556677", name: "Example network", status: "OK", allowManaged: true, allowGlobal: false,
+      assignedAddresses: ["fd00:1122:3344:5566:7799:9301:2345:6789/88", "10.10.10.20/16"] },
+    { id: "8899aabbccddeeff", name: "", status: "ACCESS_DENIED", allowManaged: true, allowGlobal: false, assignedAddresses: [] },
+  ],
+  peers: [
+    { address: "aaaaaaaaaa", role: "LEAF", latency: 120, tunneled: false, paths: [{ active: true, preferred: true }] },
+    { address: "bbbbbbbbbb", role: "PLANET", latency: 68, tunneled: false, paths: [{ active: true, preferred: true }] },
+    { address: "cccccccccc", role: "LEAF", latency: -1, tunneled: false, paths: [] },
+    { address: "0011223344", role: "LEAF", latency: 90, tunneled: false, paths: [{ active: true, preferred: true }] },
+  ],
+  module: btoa("v0.0 (preview)"),
+  build: btoa("zerotier-one 1.16.2 (preview)"),
+  log: btoa("2026-01-01 12:00:00 boot: service starting\n2026-01-01 12:00:03 daemon started (pid 1234)\n"
+    + "2026-01-01 12:00:23 mode=on daemon=up link=online zt_routes=2 adb_port=5555 adb_from=listed"),
+};
+
+function preview(command) {
+  const args = command.slice(HELPER.length).split(" ");
+  return new Promise((resolve) => setTimeout(() => {
+    let errno = 0;
+    let stderr = "";
+    const fields = { boot: "boot", use_mobile: "useMobile", use_wifi: "useWifi", use_ipv6: "useIpv6",
+      tcp_relay: "tcpRelay", interval: "interval", adb_from: "adbFrom" };
+    if (args[0] === "mode") {
+      fake.mode = args[1];
+      fake.daemon = args[1] === "on";
+      fake.adbProp = args[1] === "on" ? fake.adbPort : "";
+    } else if (args[0] === "set" && fields[args[1]]) {
+      fake[fields[args[1]]] = args[2];
+    } else if (args[0] === "join") {
+      fake.networks.push({ id: args[1], name: "", status: "REQUESTING_CONFIGURATION", allowManaged: true, allowGlobal: false, assignedAddresses: [] });
+    } else if (args[0] === "leave") {
+      fake.networks = fake.networks.filter((network) => network.id !== args[1]);
+    } else if (args[0] === "net") {
+      const network = fake.networks.find((entry) => entry.id === args[1]);
+      if (network) network[args[2] === "managed" ? "allowManaged" : "allowGlobal"] = args[3] === "on";
+    } else if (args[0] === "allow") {
+      fake.allow = fake.allow.filter((entry) => entry.id !== args[1]).concat({ id: args[1], name: args[2] || "" });
+    } else if (args[0] === "deny") {
+      fake.allow = fake.allow.filter((entry) => entry.id !== args[1]);
+    } else if (args[0] === "adb" && args[1] === "9999") {
+      errno = 2;
+      stderr = "A made-up failure for port 9999.";
+    } else if (args[0] === "adb") {
+      fake.adbPort = args[1] === "off" ? "" : args[1];
+      fake.adbProp = fake.adbPort;
+    }
+    const state = fake.daemon ? fake : { ...fake, info: null, networks: [], peers: [] };
+    resolve({ errno, stdout: args[0] === "status" ? JSON.stringify(state) : "", stderr });
+  }, args[0] === "status" ? 60 : 900));
+}
+
+// ---- Start -------------------------------------------------------------------------------
+
+if (!bridge) $("preview").classList.remove("hide");
+setBusy(true);
+refresh().then((state) => {
+  if (state) seen = fingerprint(state);
+  setBusy(false);
+  toast(state ? "" : readError, "bad");
+  readShown = !state;
+});
+</script>
+</body>
+</html>
