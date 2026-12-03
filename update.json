@@ -2,6 +2,8 @@
   "version": "v1.3.1 (ZeroTier 1.16.2)",
   "versionCode": 2026120220,
   "zipUrl": "https://github.com/TheSingular/zerotier-root-ksu/releases/download/v1.3.1-zt1.16.2-2026120220/zerotier_root-v1.3.1-stable-2026120220.zip",
-  "changelog": "https://raw.githubusercontent.com/TheSingular/zerotier-root-ksu/main/CHANGELOG.md",
-  "built": "9fb1e4552b3694e4c4b9"
+  "changelog": "https://raw.githubusercontent.com/TheSingular/zerotier-root-ksu/main/release-notes/stable.md",
+  "built": "278f28c9fa2ca944c882",
+  "module": "f947701f9da750bd325349042fde078610ab22ea",
+  "zerotier": "fc5c3ec22090b5b2a0f274e863651fe9ca489bf4"
 }

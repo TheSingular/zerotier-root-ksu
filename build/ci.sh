@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # What the GitHub workflow runs: decide whether there is something new for a channel, and if
-# so build the daemon, pack the module, publish a release and point the channel's update file
-# at it.
+# so build the daemon, pack the module, publish a release with its notes and point the
+# channel's update file at it.
 #
 # Usage: build/ci.sh stable|nightly [true]     "true" builds even when nothing changed
 #   stable    ZeroTier's latest release tag
 #   nightly   ZeroTier's development branch
-# Needs GITHUB_REPOSITORY and a GH_TOKEN that may write contents.
+# Needs GITHUB_REPOSITORY, GITHUB_SHA and a GH_TOKEN that may write contents.
 set -euo pipefail
 
 channel=${1:?usage: build/ci.sh stable|nightly [true]}
@@ -37,14 +37,22 @@ case "$channel" in
 esac
 [ -n "$ref" ] && [ -n "$commit" ] || { echo "could not read $upstream" >&2; exit 1; }
 
-# What this build would be made of. The same key as last time means there is nothing new.
-key=$(printf '%s\n' "$channel" "$commit" "$(git rev-parse HEAD:module)" "$(git rev-parse HEAD:build)" "$(cat VERSION)" \
-    | sha256sum | cut -c1-20)
-last=$(sed -n 's/.*"built": *"\([^"]*\)".*/\1/p' "$json" 2>/dev/null || true)
-if [ "$key" = "$last" ] && [ "$force" != true ]; then
+# Reads one text value from the channel's update file.
+recorded() {
+    sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$json" 2>/dev/null || true
+}
+
+# What a zip is made of: ZeroTier's source, the module, its version, and the two scripts that
+# decide how it is built and packed. The same key as last time means there is nothing new.
+key=$(printf '%s\n' "$channel" "$commit" "$(git rev-parse HEAD:module)" "$(cat VERSION)" \
+    "$(git rev-parse HEAD:build/build.sh)" "$(git rev-parse HEAD:build/package.sh)" | sha256sum | cut -c1-20)
+if [ "$key" = "$(recorded built)" ] && [ "$force" != true ]; then
     echo "$channel: nothing new since the last build (ZeroTier $ref at ${commit:0:7})"
     exit 0
 fi
+
+# A stable version without a changelog section fails here, before anything is built.
+if [ "$channel" = stable ]; then build/notes.sh check; fi
 
 build/build.sh "$ref"
 packed=$(build/package.sh "$channel" "$repo")
@@ -53,30 +61,36 @@ code=$(sed -n 's/^versionCode=//p' <<< "$packed")
 zip=$(tail -n 1 <<< "$packed")
 base=$(tr -d ' \n' < VERSION)
 
-notes=$(printf 'Module %s.\n\n```\n%s\n```\n\nChanges of the module: see CHANGELOG.md.\n' "$version" "$(cat module/bin/BUILD-INFO.txt)")
+mkdir -p release-notes
+notes="release-notes/$channel.md"
+build/notes.sh "$channel" "$(recorded module)" "$(recorded zerotier)" > "$notes"
+
 if [ "$channel" = nightly ]; then
     tag="nightly-$code"
     gh release create "$tag" "$zip" --repo "$repo" --target "$GITHUB_SHA" --prerelease \
-        --title "$version" --notes "$notes"
+        --title "$version" --notes-file "$notes"
 else
     tag="v$base-zt$ref-$code"
     gh release create "$tag" "$zip" --repo "$repo" --target "$GITHUB_SHA" --latest \
-        --title "$version" --notes "$notes"
+        --title "$version" --notes-file "$notes"
 fi
 
-# The file the manager reads to find an update. "built" is this script's own bookkeeping.
+# The file the manager reads to find an update; "changelog" is what it shows before installing.
+# "built", "module" and "zerotier" are this script's own bookkeeping.
 cat > "$json" <<EOF
 {
   "version": "$version",
   "versionCode": $code,
   "zipUrl": "https://github.com/$repo/releases/download/$tag/$(basename "$zip")",
-  "changelog": "https://raw.githubusercontent.com/$repo/main/CHANGELOG.md",
-  "built": "$key"
+  "changelog": "https://raw.githubusercontent.com/$repo/main/$notes",
+  "built": "$key",
+  "module": "$GITHUB_SHA",
+  "zerotier": "$commit"
 }
 EOF
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git add "$json"
+git add "$json" "$notes"
 git commit --quiet -m "$channel: $version"
 git push --quiet origin HEAD:main
 

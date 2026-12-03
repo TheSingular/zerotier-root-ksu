@@ -71,8 +71,9 @@ The manager offers a new build as a module update when there is one. Two channel
 | stable | ZeroTier's latest release | started by hand | `update.json` |
 | nightly | ZeroTier's development branch | every night, if anything changed | `update-nightly.json` |
 
-A zip follows the channel it was built for; to change channel, install a zip of the other one
-once. Nightly builds contain ZeroTier code that has not been released yet. Expect breakage.
+Every release says what changed, and the manager shows the same text before it installs an
+update. A zip follows the channel it was built for; to change channel, install a zip of the
+other one once. Nightly builds contain ZeroTier code that has not been released yet. Expect breakage.
 
 An update takes over at once. The ZeroTier link is only interrupted, for a few seconds, when
 the daemon itself changed.

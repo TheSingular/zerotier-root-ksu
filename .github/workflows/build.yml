@@ -31,6 +31,9 @@ jobs:
     steps:
       # actions/checkout v4.4.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          # The whole history: nightly notes list the commits since the previous nightly.
+          fetch-depth: 0
 
       - name: Install the cross compiler
         run: |
