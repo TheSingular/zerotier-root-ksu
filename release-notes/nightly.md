@@ -1,5 +1,4 @@
-A nightly build. Its daemon comes from ZeroTier's development branch, which has not been
-released by ZeroTier. Expect breakage; the stable builds are the ones to rely on.
+A nightly build. Its daemon comes from ZeroTier's development branch, which has not been released by ZeroTier. Expect breakage; the stable builds are the ones to rely on.
 
 ### Not yet in a stable release
 

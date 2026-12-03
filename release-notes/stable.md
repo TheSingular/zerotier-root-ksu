@@ -1,9 +1,6 @@
 ### Fixed
 
-- After an update that took over without a reboot, the previous service loop could keep
-  running next to the new one for up to one check interval. Android's shell puts off a stop
-  signal while it waits for a command to finish; the update now ends that wait as well.
-  Removing the module had the same weakness and is fixed the same way.
+- After an update that took over without a reboot, the previous service loop could keep running next to the new one for up to one check interval. Android's shell puts off a stop signal while it waits for a command to finish; the update now ends that wait as well. Removing the module had the same weakness and is fixed the same way.
 
 ### Build
 
